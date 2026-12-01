@@ -77,6 +77,37 @@ describe("Subresource Integrity", () => {
     assert.isTrue(result.pass);
   });
 
+  for (const { name, file } of [
+    {
+      name: "skips a src that fails to resolve instead of crashing",
+      file: "test_content_sri_malformed_src.html",
+    },
+    {
+      name: "skips a src that is not loaded over HTTP(S)",
+      file: "test_content_sri_data_url.html",
+    },
+  ]) {
+    it(name, function () {
+      reqs = emptyRequests(file);
+      const result = subresourceIntegrityTest(reqs);
+      assert.equal(
+        result.result,
+        Expectation.SriNotImplementedButAllScriptsLoadedFromSecureOrigin
+      );
+      assert.isTrue(result.pass);
+    });
+  }
+
+  it("scores no scripts without a session to resolve them against", function () {
+    reqs = emptyRequests("test_content_sri_notimpl_external_noproto.html");
+    reqs.session = null;
+    const result = subresourceIntegrityTest(reqs);
+    assert.equal(
+      result.result,
+      Expectation.SriNotImplementedButNoScriptsLoaded
+    );
+  });
+
   for (const { name, file, expected } of [
     {
       name: "treats a different scheme as a distinct origin",

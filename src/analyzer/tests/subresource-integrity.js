@@ -77,7 +77,20 @@ export function subresourceIntegrityTest(
     const baseUrl = session.finalUrl;
     const baseOrigin = baseUrl.origin;
 
+    // A copy of the page URL under http: a src that resolves to another scheme
+    // against it than against the page inherits the page scheme. Only matters
+    // on an HTTPS page, as an inherited http: scheme is insecure anyway.
+    const httpBaseUrl = new URL(baseUrl);
+    httpBaseUrl.protocol = "http:";
+
     let scriptsOnForeignOrigin = false;
+
+    // Whether an HTTP visitor ends up on HTTPS, so that a protocol-relative src
+    // loads over HTTPS. Intermediate HTTP hops are left to the redirection test.
+    const httpRedirects = requests.responses.httpRedirects;
+    const httpEnforcesHttps =
+      !requests.responses.http ||
+      httpRedirects.at(-1)?.url.protocol === "https:";
 
     for (const script of scripts) {
       const scriptSrc = getAttribute(script, "src");
@@ -89,8 +102,13 @@ export function subresourceIntegrityTest(
       const crossorigin = getAttribute(script, "crossorigin") || null;
 
       let scriptUrl;
+      let inheritsScheme;
       try {
         scriptUrl = new URL(scriptSrc, baseUrl);
+        // Covers every protocol-relative form the URL parser accepts
+        // (e.g. "///host" or "\\host"), unlike matching a leading "//".
+        inheritsScheme =
+          new URL(scriptSrc, httpBaseUrl).protocol !== scriptUrl.protocol;
       } catch {
         // Not loadable (e.g. src="//"), and throwing would abort the scan.
         continue;
@@ -102,10 +120,11 @@ export function subresourceIntegrityTest(
 
       const sameOrigin = scriptUrl.origin === baseOrigin;
 
-      // A cross-origin protocol-relative src counts as loaded over HTTP.
-      const relativeProtocol = /^(\/\/)[^/]/.test(scriptSrc);
+      // A cross-origin src that inherits the page scheme (protocol-relative) is
+      // only secure when httpEnforcesHttps as well.
       const secureScheme =
-        scriptUrl.protocol === "https:" && (sameOrigin || !relativeProtocol);
+        scriptUrl.protocol === "https:" &&
+        (sameOrigin || !inheritsScheme || httpEnforcesHttps);
 
       // Record and score cross-origin scripts; same-origin ones are trusted.
       if (!sameOrigin) {

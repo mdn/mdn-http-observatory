@@ -52,8 +52,10 @@ export function subresourceIntegrityTest(
   ];
 
   const resp = requests.responses.auto;
+  const session = requests.session;
 
-  if (!resp) {
+  // Without a session there is no base URL to resolve a src against.
+  if (!resp || !session) {
     output.result = Expectation.SriNotImplementedButNoScriptsLoaded;
     return output;
   }
@@ -72,11 +74,11 @@ export function subresourceIntegrityTest(
       output.result = Expectation.HtmlNotParseable;
       return output;
     }
-    const baseUrl = requests.session?.finalUrl;
-    const baseOrigin = baseUrl?.origin ?? null;
+    const baseUrl = session.finalUrl;
+    const baseOrigin = baseUrl.origin;
 
-    // Track to see if any scripts were on foreign origins.
     let scriptsOnForeignOrigin = false;
+
     for (const script of scripts) {
       const scriptSrc = getAttribute(script, "src");
       if (!scriptSrc) {
@@ -86,28 +88,24 @@ export function subresourceIntegrityTest(
       const integrity = getAttribute(script, "integrity") || null;
       const crossorigin = getAttribute(script, "crossorigin") || null;
 
-      let sameOrigin;
-      let secureScheme;
-
-      const relativeProtocolRegex = /^(\/\/)[^/]/;
-      const fullUrlRegex = /^https?:\/\//;
-
-      if (relativeProtocolRegex.test(scriptSrc)) {
-        // relative protocol(src="//example.com/script.js")
-        sameOrigin = false;
-        secureScheme = false;
-      } else if (fullUrlRegex.test(scriptSrc)) {
-        // full URL (src="https://example.com/script.js")
-        const scriptUrl = new URL(scriptSrc);
-        sameOrigin = scriptUrl.origin === baseOrigin;
-        secureScheme = scriptUrl.protocol === "https:";
-      } else {
-        // relative URL (src="/path" etc.) inherits the page's origin and scheme
-        sameOrigin = true;
-        secureScheme = baseUrl?.protocol === "https:";
+      let scriptUrl;
+      try {
+        scriptUrl = new URL(scriptSrc, baseUrl);
+      } catch {
+        // Not loadable (e.g. src="//"), and throwing would abort the scan.
+        continue;
+      }
+      // Not fetched over the network (e.g. data: URLs), so nothing to score.
+      if (!["http:", "https:"].includes(scriptUrl.protocol)) {
+        continue;
       }
 
-      // Record and score scripts on foreign origins
+      // A protocol-relative src counts as cross-origin and loaded over HTTP.
+      const relativeProtocol = /^(\/\/)[^/]/.test(scriptSrc);
+      const sameOrigin = !relativeProtocol && scriptUrl.origin === baseOrigin;
+      const secureScheme = !relativeProtocol && scriptUrl.protocol === "https:";
+
+      // Record and score cross-origin scripts; same-origin ones are trusted.
       if (!sameOrigin) {
         scriptsOnForeignOrigin = true;
         output.data[scriptSrc] = { crossorigin, integrity };
@@ -132,7 +130,7 @@ export function subresourceIntegrityTest(
           );
         }
       } else {
-        // Grant bonus even if they use SRI on the same origin
+        // Reward SRI on same-origin scripts too, even if not required.
         if (integrity && secureScheme && !output.result) {
           output.result = Expectation.SriImplementedAndAllScriptsLoadedSecurely;
         }

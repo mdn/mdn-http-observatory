@@ -129,14 +129,34 @@ describe("Subresource Integrity", () => {
     {
       name: "scores a cross-origin protocol-relative script as foreign",
       file: "test_content_sri_cross_origin_noproto.html",
-      expected:
-        Expectation.SriNotImplementedAndExternalScriptsNotLoadedSecurely,
+      expected: Expectation.SriNotImplementedButExternalScriptsLoadedSecurely,
     },
   ]) {
     it(name, function () {
       reqs = emptyRequests(file);
       const result = subresourceIntegrityTest(reqs);
       assert.equal(result.result, expected);
+      assert.isFalse(result.pass);
+    });
+  }
+
+  for (const src of [
+    "//cdn.example.com/foo.js",
+    " //cdn.example.com/foo.js",
+    "///cdn.example.com/foo.js",
+    String.raw`\\cdn.example.com/foo.js`,
+  ]) {
+    it(`detects ${JSON.stringify(src)} as protocol-relative`, function () {
+      reqs = emptyRequests();
+      reqs.resources.path = `<script src="${src}"></script>`;
+      reqs.responses.httpRedirects = [
+        { url: new URL("http://mozilla.org/"), status: 200 },
+      ];
+      const result = subresourceIntegrityTest(reqs);
+      assert.equal(
+        result.result,
+        Expectation.SriNotImplementedAndExternalScriptsNotLoadedSecurely
+      );
       assert.isFalse(result.pass);
     });
   }
@@ -208,18 +228,93 @@ describe("Subresource Integrity", () => {
     assert.isFalse(result.pass);
   });
 
-  it("checks if implemented with external scripts and no protocol", function () {
-    reqs = emptyRequests("test_content_sri_impl_external_noproto.html");
-    let result = subresourceIntegrityTest(reqs);
-    assert.equal(
-      result.result,
-      Expectation.SriImplementedButExternalScriptsNotLoadedSecurely
-    );
-    assert.isFalse(result.pass);
-  });
-
+  const IMPL = "test_content_sri_impl_external_noproto.html";
+  const NOT_IMPL = "test_content_sri_notimpl_external_noproto.html";
   const HTTP_ONLY = [{ url: new URL("http://mozilla.org/"), status: 200 }];
   const HTTP_PAGE = "http://mozilla.org/";
+
+  for (const { name, file, page, http, httpRedirects, expected, pass } of [
+    {
+      name: "with SRI, HTTP redirecting to HTTPS",
+      file: IMPL,
+      expected: Expectation.SriImplementedAndExternalScriptsLoadedSecurely,
+      pass: true,
+    },
+    {
+      name: "with SRI, HTTP not redirecting to HTTPS",
+      file: IMPL,
+      httpRedirects: HTTP_ONLY,
+      expected: Expectation.SriImplementedButExternalScriptsNotLoadedSecurely,
+      pass: false,
+    },
+    {
+      name: "without SRI, HTTP redirecting to HTTPS",
+      file: NOT_IMPL,
+      expected: Expectation.SriNotImplementedButExternalScriptsLoadedSecurely,
+      pass: false,
+    },
+    {
+      name: "without SRI, HTTP not redirecting to HTTPS",
+      file: NOT_IMPL,
+      httpRedirects: HTTP_ONLY,
+      expected:
+        Expectation.SriNotImplementedAndExternalScriptsNotLoadedSecurely,
+      pass: false,
+    },
+    {
+      name: "without SRI, no HTTP server",
+      file: NOT_IMPL,
+      http: null,
+      httpRedirects: [],
+      expected: Expectation.SriNotImplementedButExternalScriptsLoadedSecurely,
+      pass: false,
+    },
+    {
+      // The intermediate HTTP hop is penalized by the redirection test instead.
+      name: "without SRI, HTTP redirecting to HTTPS via an HTTP hop",
+      file: NOT_IMPL,
+      httpRedirects: [
+        { url: new URL("http://mozilla.org/"), status: 301 },
+        { url: new URL("http://www.mozilla.org/"), status: 301 },
+        { url: new URL("https://www.mozilla.org/"), status: 200 },
+      ],
+      expected: Expectation.SriNotImplementedButExternalScriptsLoadedSecurely,
+      pass: false,
+    },
+    {
+      name: "without SRI, on a page served over HTTP",
+      file: NOT_IMPL,
+      page: HTTP_PAGE,
+      httpRedirects: HTTP_ONLY,
+      expected:
+        Expectation.SriNotImplementedAndExternalScriptsNotLoadedSecurely,
+      pass: false,
+    },
+    {
+      name: "without SRI, on a page served over HTTP although HTTP redirects to HTTPS",
+      file: NOT_IMPL,
+      page: HTTP_PAGE,
+      expected:
+        Expectation.SriNotImplementedAndExternalScriptsNotLoadedSecurely,
+      pass: false,
+    },
+  ]) {
+    it(`scores protocol-relative external scripts ${name}`, function () {
+      reqs = emptyRequests(file);
+      if (page) {
+        reqs.session = new Session(new URL(page));
+      }
+      if (http !== undefined) {
+        reqs.responses.http = http;
+      }
+      if (httpRedirects) {
+        reqs.responses.httpRedirects = httpRedirects;
+      }
+      const result = subresourceIntegrityTest(reqs);
+      assert.equal(result.result, expected);
+      assert.equal(result.pass, pass);
+    });
+  }
 
   for (const { name, html, page, httpRedirects, expected } of [
     {
@@ -254,16 +349,6 @@ describe("Subresource Integrity", () => {
 
   it("checks if not implemented with external scripts and http", function () {
     reqs = emptyRequests("test_content_sri_notimpl_external_http.html");
-    let result = subresourceIntegrityTest(reqs);
-    assert.equal(
-      result.result,
-      Expectation.SriNotImplementedAndExternalScriptsNotLoadedSecurely
-    );
-    assert.isFalse(result.pass);
-  });
-
-  it("checks if not implemented with external scripts and no protocol", function () {
-    reqs = emptyRequests("test_content_sri_notimpl_external_noproto.html");
     let result = subresourceIntegrityTest(reqs);
     assert.equal(
       result.result,

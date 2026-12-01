@@ -100,10 +100,12 @@ export function subresourceIntegrityTest(
         continue;
       }
 
-      // A protocol-relative src counts as cross-origin and loaded over HTTP.
+      const sameOrigin = scriptUrl.origin === baseOrigin;
+
+      // A cross-origin protocol-relative src counts as loaded over HTTP.
       const relativeProtocol = /^(\/\/)[^/]/.test(scriptSrc);
-      const sameOrigin = !relativeProtocol && scriptUrl.origin === baseOrigin;
-      const secureScheme = !relativeProtocol && scriptUrl.protocol === "https:";
+      const secureScheme =
+        scriptUrl.protocol === "https:" && (sameOrigin || !relativeProtocol);
 
       // Record and score cross-origin scripts; same-origin ones are trusted.
       if (!sameOrigin) {

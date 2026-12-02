@@ -78,7 +78,6 @@
     "pg-format": "^1.0.4",
     "postgrator": "^8.0.0",
     "structured-headers": "^2.0.3",
-    "tldts": "^7.0.12",
     "tough-cookie": "^5.0.0"
   },
   "optionalDependencies": {

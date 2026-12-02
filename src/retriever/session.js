@@ -106,6 +106,15 @@ export class Session {
     });
   }
 
+  /**
+   * The URL the page was ultimately served from, i.e. the last entry of the
+   * redirect chain, or the requested URL if nothing was recorded yet.
+   * @returns {URL}
+   */
+  get finalUrl() {
+    return this.redirectHistory.at(-1)?.url ?? this.url;
+  }
+
   createInterceptor() {
     const that = this;
     return {

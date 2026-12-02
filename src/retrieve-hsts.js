@@ -38,11 +38,11 @@ const dirname = path.dirname(fileURLToPath(import.meta.url));
  */
 
 /**
+ * Never follow redirects, so the token cannot reach another host.
  * @param {Record<string, string>} [headers]
- * @param {number} [maxRedirects]
  */
-const get = (headers = {}, maxRedirects = 5) =>
-  axios.get(HSTS_URL.href, { headers, maxRedirects });
+const get = (headers = {}) =>
+  axios.get(HSTS_URL.href, { headers, maxRedirects: 0 });
 
 /**
  * Fetch the raw list, authenticated if `GITHUB_TOKEN` is set to avoid 429s.
@@ -54,8 +54,7 @@ async function fetchHsts() {
   if (!GITHUB_TOKEN) {
     return get();
   }
-  // Never follow redirects with the token, so it cannot reach another host.
-  return get({ Authorization: `Bearer ${GITHUB_TOKEN}` }, 0).catch((error) => {
+  return get({ Authorization: `Bearer ${GITHUB_TOKEN}` }).catch((error) => {
     if ([400, 401, 404].includes(error.response?.status)) {
       return get();
     }

@@ -8,11 +8,29 @@ import axios from "axios";
  * @returns {number} seconds to wait, `NaN` if absent or invalid
  */
 function retryAfterSeconds(value) {
-  const delay = Number(value);
-  if (!Number.isNaN(delay)) {
-    return delay;
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) && value >= 0 ? value : NaN;
   }
-  return Math.ceil((Date.parse(String(value)) - Date.now()) / 1000);
+  if (typeof value !== "string") {
+    return NaN;
+  }
+
+  const header = value.trim();
+  if (!header) {
+    return NaN;
+  }
+  if (/^\d+$/.test(header)) {
+    return Number(header);
+  }
+  // Do not let malformed numeric values be interpreted as permissive dates.
+  if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(header)) {
+    return NaN;
+  }
+
+  const date = Date.parse(header);
+  return Number.isNaN(date)
+    ? NaN
+    : Math.ceil((date - Date.now()) / 1000);
 }
 
 /**

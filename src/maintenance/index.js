@@ -10,8 +10,19 @@ const pool = createPool();
 await refreshMaterializedViews(pool);
 console.log("Successfully refreshed materialized views.");
 
-await retrieveAndStoreTldList();
-console.log("Successfully updated TLD list.");
-
-await retrieveAndStoreHsts();
-console.log("Successfully updated HSTS data.");
+const updates = [
+  { name: "TLD list", update: retrieveAndStoreTldList },
+  { name: "HSTS data", update: retrieveAndStoreHsts },
+];
+// Handle each failure separately, so it does not skip the other update.
+await Promise.all(
+  updates.map(async ({ name, update }) => {
+    try {
+      await update();
+      console.log(`Successfully updated ${name}.`);
+    } catch (error) {
+      console.error(`Error updating ${name}:`, error);
+      process.exitCode = 1;
+    }
+  })
+);

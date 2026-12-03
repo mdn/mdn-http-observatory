@@ -4,9 +4,20 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import axios from "axios";
 
-const HSTS_URL = new URL(
-  "https://raw.githubusercontent.com/chromium/chromium/main/net/http/transport_security_state_static.json"
-);
+import { withRetry } from "./retry.js";
+
+/** Tried in order; `raw.githubusercontent.com` is rate-limited on CI runners. */
+const HSTS_SOURCES = [
+  {
+    url: "https://raw.githubusercontent.com/chromium/chromium/main/net/http/transport_security_state_static.json",
+    decode: (/** @type {string} */ body) => body,
+  },
+  {
+    url: "https://chromium.googlesource.com/chromium/src/+/main/net/http/transport_security_state_static.json?format=TEXT",
+    decode: (/** @type {string} */ body) =>
+      Buffer.from(body, "base64").toString("utf8"),
+  },
+];
 
 const SCANNER_PINNED_DOMAINS = new Set([
   "accounts.firefox.com",
@@ -38,41 +49,47 @@ const dirname = path.dirname(fileURLToPath(import.meta.url));
  */
 
 /**
- * Never follow redirects, so the token cannot reach another host.
- * @param {Record<string, string>} [headers]
+ * Fetch and parse the list from the first source that yields a valid one,
+ * retrying 429/5xx and network errors briefly.
+ * @param {object} [options]
+ * @param {(ms: number) => Promise<unknown>} [options.sleep]
+ * @returns {Promise<RawData>}
  */
-const get = (headers = {}) =>
-  axios.get(HSTS_URL.href, { headers, maxRedirects: 0 });
-
-/**
- * Fetch the raw list, authenticated if `GITHUB_TOKEN` is set to avoid 429s.
- * Falls back to an unauthenticated request if the token is rejected.
- * @returns {Promise<import("axios").AxiosResponse>}
- */
-async function fetchHsts() {
-  const { GITHUB_TOKEN } = process.env;
-  if (!GITHUB_TOKEN) {
-    return get();
-  }
-  return get({ Authorization: `Bearer ${GITHUB_TOKEN}` }).catch((error) => {
-    if ([400, 401, 404].includes(error.response?.status)) {
-      return get();
+export async function fetchHsts({ sleep } = {}) {
+  /** @type {unknown} */
+  let lastError;
+  for (const { url, decode } of HSTS_SOURCES) {
+    try {
+      const r = await withRetry(
+        () => axios.get(url, { responseType: "text", timeout: 60_000 }),
+        { attempts: 3, maxDelaySeconds: 10, sleep }
+      );
+      /** @type {RawData} */
+      const rawData = JSON.parse(removeJsonComments(decode(r.data)));
+      if (!Array.isArray(rawData.entries)) {
+        throw new TypeError("Response has no `entries` array");
+      }
+      return rawData;
+    } catch (error) {
+      console.warn(
+        `Failed to download ${new URL(url).host}:`,
+        error instanceof Error ? error.message : error
+      );
+      lastError = error;
     }
-    throw error;
-  });
+  }
+  throw new Error(
+    `Failed to download the HSTS preload list: ${
+      lastError instanceof Error ? lastError.message : lastError
+    }`
+  );
 }
 
 /**
  * Download the Google HSTS preload list. Rejects if the download or write fails.
  */
 export async function retrieveAndStoreHsts() {
-  const r = await fetchHsts().catch((error) => {
-    // Not passed as `cause`: an AxiosError carries the `Authorization` header.
-    throw new Error(`Failed to download ${HSTS_URL.href}: ${error.message}`);
-  });
-  const data = removeJsonComments(r.data);
-  /** @type {RawData} */
-  const rawData = JSON.parse(data);
+  const rawData = await fetchHsts();
 
   const hstsMap = rawData.entries.reduce((acc, entry) => {
     const domain = entry.name.trim().toLowerCase();

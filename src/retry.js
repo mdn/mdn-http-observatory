@@ -28,9 +28,7 @@ function retryAfterSeconds(value) {
   }
 
   const date = Date.parse(header);
-  return Number.isNaN(date)
-    ? NaN
-    : Math.ceil((date - Date.now()) / 1000);
+  return Number.isNaN(date) ? NaN : Math.ceil((date - Date.now()) / 1000);
 }
 
 /**

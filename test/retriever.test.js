@@ -195,6 +195,57 @@ describe("TestRetriever", () => {
     }
   );
 
+  it(
+    "keeps the final page URL after a certificate retry and auxiliary requests",
+    { timeout: 6000 },
+    async () => {
+      const httpServer = http.createServer(handler);
+      const httpsServer = https.createServer(
+        {
+          key: fixture("expired-cert-key.pem"),
+          cert: fixture("expired-cert.pem"),
+        },
+        (req, res) => {
+          if (req.url === "/") {
+            res.writeHead(302, {
+              Location: `http://localhost:${listeningPort(httpServer)}/page`,
+            });
+            res.end();
+          } else {
+            handler(req, res);
+          }
+        }
+      );
+      await listen(httpServer, httpsServer);
+      try {
+        const requestedUrl = new URL(
+          `https://localhost:${listeningPort(httpsServer)}/`
+        );
+        const finalUrl = new URL(
+          `http://localhost:${listeningPort(httpServer)}/page`
+        );
+        const session = await Session.fromUrl(requestedUrl);
+        assert.equal(session.response?.status, 200);
+        assert.isFalse(session.response?.verified);
+        assert.equal(session.finalUrl.href, finalUrl.href);
+        const expectedHistory = [
+          { url: requestedUrl, status: 302 },
+          { url: finalUrl, status: 200 },
+        ];
+        assert.deepEqual(session.redirectHistory, expectedHistory);
+
+        const robots = await session.get({ path: "/robots.txt" });
+        assert.equal(robots?.status, 200);
+        const cors = await session.options({ url: session.finalUrl.href });
+        assert.equal(cors?.status, 200);
+        assert.deepEqual(session.redirectHistory, expectedHistory);
+        assert.equal(session.finalUrl.href, finalUrl.href);
+      } finally {
+        await close(httpServer, httpsServer);
+      }
+    }
+  );
+
   it("test_retrieve_invalid_cert", { timeout: 6000 }, async function () {
     const httpsServer = https.createServer(
       {

@@ -46,7 +46,7 @@ export async function withRetry(
       }
       const retryAfter = retryAfterSeconds(response?.headers["retry-after"]);
       const seconds = Math.min(
-        retryAfter > 0 ? retryAfter : 2 ** attempt,
+        retryAfter >= 0 ? retryAfter : 2 ** attempt,
         maxDelaySeconds
       );
       console.warn(

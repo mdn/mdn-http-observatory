@@ -58,6 +58,11 @@ describe("withRetry", () => {
       expected: { result: "ok", calls: 2, sleeps: [5000] },
     },
     {
+      name: "honors Retry-After zero",
+      errors: [httpError(429, { "retry-after": "0" })],
+      expected: { result: "ok", calls: 2, sleeps: [0] },
+    },
+    {
       name: "honors Retry-After as an HTTP-date",
       errors: [
         httpError(429, { "retry-after": new Date(NOW + 5000).toUTCString() }),

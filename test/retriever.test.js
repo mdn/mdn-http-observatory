@@ -167,7 +167,17 @@ describe("TestRetriever", () => {
         const requests = await retrieve(site, { httpPort });
         assert(requests.responses.auto);
         assert(requests.responses.auto.verified);
-        assert.equal(requests.responses.httpRedirects.length, 3);
+        assert.deepEqual(
+          requests.responses.httpRedirects.map(({ url, status }) => [
+            url.href,
+            status,
+          ]),
+          [
+            [`http://127.0.0.1:${httpPort}/test`, 301],
+            [`https://127.0.0.1:${httpsPort}/test`, 301],
+            [`https://127.0.0.1:${httpsPort}/test/`, 200],
+          ]
+        );
       } finally {
         await close(httpsServer, httpServer);
         tls.setDefaultCACertificates(defaultCaCerts);

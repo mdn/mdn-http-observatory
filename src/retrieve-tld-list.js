@@ -11,25 +11,18 @@ const TLD_LIST_URL = new URL(
 const dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /**
- * Download the IANA-maintained public suffix list
+ * Download the IANA-maintained public suffix list. Rejects if the download or write fails.
  */
 export async function retrieveAndStoreTldList() {
-  let r;
-  try {
-    r = await axios.get(TLD_LIST_URL.href);
-  } catch (error) {
-    console.error("Error getting data:", error);
-    return;
-  }
+  const r = await axios.get(TLD_LIST_URL.href).catch((error) => {
+    throw new Error(
+      `Failed to download ${TLD_LIST_URL.href}: ${error.message}`
+    );
+  });
   const data = cleanData(r.data);
   const filePath = path.join(dirname, "..", "conf", "tld-list.json");
-  try {
-    await writeFile(filePath, data);
-    console.log(`File written to ${filePath}`);
-  } catch (error) {
-    console.error("Error writing file:", error);
-    return;
-  }
+  await writeFile(filePath, data);
+  console.log(`File written to ${filePath}`);
 }
 
 /**
@@ -52,5 +45,8 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  retrieveAndStoreTldList().catch(console.error);
+  retrieveAndStoreTldList().catch((error) => {
+    console.error("Error updating TLD list:", error);
+    process.exitCode = 1;
+  });
 }

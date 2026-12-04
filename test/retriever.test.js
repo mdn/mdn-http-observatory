@@ -167,6 +167,12 @@ describe("TestRetriever", () => {
         const requests = await retrieve(site, { httpPort });
         assert(requests.responses.auto);
         assert(requests.responses.auto.verified);
+        // `auto` falls back to HTTP, so check that the HTTPS session itself used the port.
+        assert.equal(requests.responses.https?.status, 200);
+        assert.equal(
+          requests.session?.url.href,
+          `https://127.0.0.1:${httpsPort}/test`
+        );
         assert.deepEqual(
           requests.responses.httpRedirects.map(({ url, status }) => [
             url.href,

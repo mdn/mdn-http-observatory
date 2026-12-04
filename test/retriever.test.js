@@ -4,6 +4,7 @@ import http from "node:http";
 import https from "node:https";
 import path from "node:path";
 import { describe, it } from "node:test";
+import tls from "node:tls";
 
 import { assert } from "chai";
 
@@ -135,13 +136,42 @@ describe("TestRetriever", () => {
 
   it(
     "correctly uses port and path on retrieving",
-    { timeout: 10_000 },
+    { timeout: 6000 },
     async () => {
-      let site = Site.fromSiteString("generalmagic.space:8443/test");
-      const requests = await retrieve(site);
-      assert(requests.responses.auto);
-      assert(requests.responses.auto.verified);
-      assert.equal(requests.responses.httpRedirects.length, 3);
+      const cert = fixture("localhost-cert.pem");
+      const httpsServer = https.createServer(
+        { key: fixture("localhost-cert-key.pem"), cert },
+        (req, res) => {
+          if (req.url === "/test") {
+            res.writeHead(301, { Location: "/test/" }).end();
+          } else {
+            res.end("ok");
+          }
+        }
+      );
+      const defaultCaCerts = tls.getCACertificates("default");
+      await listen(httpsServer);
+      const httpsPort = listeningPort(httpsServer);
+      const httpServer = http.createServer((req, res) => {
+        res
+          .writeHead(301, {
+            Location: `https://127.0.0.1:${httpsPort}${req.url}`,
+          })
+          .end();
+      });
+      await listen(httpServer);
+      const httpPort = listeningPort(httpServer);
+      try {
+        tls.setDefaultCACertificates([...defaultCaCerts, cert.toString()]);
+        const site = Site.fromSiteString(`127.0.0.1:${httpsPort}/test`);
+        const requests = await retrieve(site, { httpPort });
+        assert(requests.responses.auto);
+        assert(requests.responses.auto.verified);
+        assert.equal(requests.responses.httpRedirects.length, 3);
+      } finally {
+        await close(httpsServer, httpServer);
+        tls.setDefaultCACertificates(defaultCaCerts);
+      }
     }
   );
 

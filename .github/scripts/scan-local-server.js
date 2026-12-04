@@ -35,7 +35,12 @@ export async function scanLocalServer(core) {
 
       child.on("close", (code) => {
         if (code !== 0) {
-          reject(new Error(`Exit ${code}: ${stderr}`));
+          // The CLI reports errors as JSON on stdout, so stderr is often empty.
+          const details = [stderr, stdout]
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .join("\n");
+          reject(new Error(`Exit ${code}: ${details}`));
         } else {
           resolve(stdout);
         }

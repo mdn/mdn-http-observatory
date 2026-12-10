@@ -23,6 +23,39 @@ describe("Cross Origin Resource Policy", () => {
     assert.isTrue(result.pass);
   });
 
+  it("ignores a CORP http-equiv value without a response header", () => {
+    assert.isNotNull(reqs.responses.auto);
+    reqs.responses.auto.httpEquiv = new Map([
+      ["cross-origin-resource-policy", ["same-origin"]],
+    ]);
+    const result = crossOriginResourcePolicyTest(reqs);
+    assert.equal(
+      result.result,
+      Expectation.CrossOriginResourcePolicyNotImplemented
+    );
+    assert.isFalse(result.meta);
+    assert.isFalse(result.http);
+    assert.isNull(result.data);
+    assert.isTrue(result.pass);
+  });
+
+  it("uses the response header even if a CORP meta value is present", () => {
+    assert.isNotNull(reqs.responses.auto);
+    reqs.responses.auto.httpEquiv = new Map([
+      ["cross-origin-resource-policy", ["same-origin"]],
+    ]);
+    reqs.responses.auto.headers["cross-origin-resource-policy"] = "cross-origin";
+    const result = crossOriginResourcePolicyTest(reqs);
+    assert.equal(
+      result.result,
+      Expectation.CrossOriginResourcePolicyImplementedWithCrossOrigin
+    );
+    assert.isFalse(result.meta);
+    assert.isTrue(result.http);
+    assert.equal(result.data, "cross-origin");
+    assert.isTrue(result.pass);
+  });
+
   it("checks header validity", function () {
     const values = ["whimsy"];
     assert.isNotNull(reqs.responses.auto);

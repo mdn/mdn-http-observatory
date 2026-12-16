@@ -52,8 +52,10 @@ export function subresourceIntegrityTest(
   ];
 
   const resp = requests.responses.auto;
+  const session = requests.session;
 
-  if (!resp) {
+  // Without a session there is no base URL to resolve a src against.
+  if (!resp || !session) {
     output.result = Expectation.SriNotImplementedButNoScriptsLoaded;
     return output;
   }
@@ -72,11 +74,24 @@ export function subresourceIntegrityTest(
       output.result = Expectation.HtmlNotParseable;
       return output;
     }
-    const baseUrl = requests.session?.finalUrl;
-    const baseOrigin = baseUrl?.origin ?? null;
+    const baseUrl = session.finalUrl;
+    const baseOrigin = baseUrl.origin;
 
-    // Track to see if any scripts were on foreign origins.
+    // A copy of the page URL under http: a src that resolves to another scheme
+    // against it than against the page inherits the page scheme. Only matters
+    // on an HTTPS page, as an inherited http: scheme is insecure anyway.
+    const httpBaseUrl = new URL(baseUrl);
+    httpBaseUrl.protocol = "http:";
+
     let scriptsOnForeignOrigin = false;
+
+    // Whether an HTTP visitor ends up on HTTPS, so that a protocol-relative src
+    // loads over HTTPS. Intermediate HTTP hops are left to the redirection test.
+    const httpRedirects = requests.responses.httpRedirects;
+    const httpEnforcesHttps =
+      !requests.responses.http ||
+      httpRedirects.at(-1)?.url.protocol === "https:";
+
     for (const script of scripts) {
       const scriptSrc = getAttribute(script, "src");
       if (!scriptSrc) {
@@ -86,28 +101,32 @@ export function subresourceIntegrityTest(
       const integrity = getAttribute(script, "integrity") || null;
       const crossorigin = getAttribute(script, "crossorigin") || null;
 
-      let sameOrigin;
-      let secureScheme;
-
-      const relativeProtocolRegex = /^(\/\/)[^/]/;
-      const fullUrlRegex = /^https?:\/\//;
-
-      if (relativeProtocolRegex.test(scriptSrc)) {
-        // relative protocol(src="//example.com/script.js")
-        sameOrigin = false;
-        secureScheme = false;
-      } else if (fullUrlRegex.test(scriptSrc)) {
-        // full URL (src="https://example.com/script.js")
-        const scriptUrl = new URL(scriptSrc);
-        sameOrigin = scriptUrl.origin === baseOrigin;
-        secureScheme = scriptUrl.protocol === "https:";
-      } else {
-        // relative URL (src="/path" etc.) inherits the page's origin and scheme
-        sameOrigin = true;
-        secureScheme = baseUrl?.protocol === "https:";
+      let scriptUrl;
+      let inheritsScheme;
+      try {
+        scriptUrl = new URL(scriptSrc, baseUrl);
+        // Covers every protocol-relative form the URL parser accepts
+        // (e.g. "///host" or "\\host"), unlike matching a leading "//".
+        inheritsScheme =
+          new URL(scriptSrc, httpBaseUrl).protocol !== scriptUrl.protocol;
+      } catch {
+        // Not loadable (e.g. src="//"), and throwing would abort the scan.
+        continue;
+      }
+      // Not fetched over the network (e.g. data: URLs), so nothing to score.
+      if (!["http:", "https:"].includes(scriptUrl.protocol)) {
+        continue;
       }
 
-      // Record and score scripts on foreign origins
+      const sameOrigin = scriptUrl.origin === baseOrigin;
+
+      // A cross-origin src that inherits the page scheme (protocol-relative) is
+      // only secure when httpEnforcesHttps as well.
+      const secureScheme =
+        scriptUrl.protocol === "https:" &&
+        (sameOrigin || !inheritsScheme || httpEnforcesHttps);
+
+      // Record and score cross-origin scripts; same-origin ones are trusted.
       if (!sameOrigin) {
         scriptsOnForeignOrigin = true;
         output.data[scriptSrc] = { crossorigin, integrity };
@@ -132,7 +151,7 @@ export function subresourceIntegrityTest(
           );
         }
       } else {
-        // Grant bonus even if they use SRI on the same origin
+        // Reward SRI on same-origin scripts too, even if not required.
         if (integrity && secureScheme && !output.result) {
           output.result = Expectation.SriImplementedAndAllScriptsLoadedSecurely;
         }

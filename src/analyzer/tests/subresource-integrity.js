@@ -84,6 +84,8 @@ export function subresourceIntegrityTest(
     httpBaseUrl.protocol = "http:";
 
     let scriptsOnForeignOrigin = false;
+    let scriptsOnSameOrigin = false;
+    let allSameOriginScriptsUseSri = true;
 
     // Whether an HTTP visitor ends up on HTTPS, so that a protocol-relative src
     // loads over HTTPS. Intermediate HTTP hops are left to the redirection test.
@@ -151,9 +153,9 @@ export function subresourceIntegrityTest(
           );
         }
       } else {
-        // Reward SRI on same-origin scripts too, even if not required.
-        if (integrity && secureScheme && !output.result) {
-          output.result = Expectation.SriImplementedAndAllScriptsLoadedSecurely;
+        scriptsOnSameOrigin = true;
+        if (!integrity || !secureScheme) {
+          allSameOriginScriptsUseSri = false;
         }
       }
     }
@@ -165,6 +167,9 @@ export function subresourceIntegrityTest(
         if (scriptsOnForeignOrigin) {
           output.result =
             Expectation.SriImplementedAndExternalScriptsLoadedSecurely;
+        } else if (scriptsOnSameOrigin && allSameOriginScriptsUseSri) {
+          // Reward SRI on same-origin scripts too, even if not required.
+          output.result = Expectation.SriImplementedAndAllScriptsLoadedSecurely;
         } else {
           output.result =
             Expectation.SriNotImplementedButAllScriptsLoadedFromSecureOrigin;

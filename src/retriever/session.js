@@ -55,9 +55,9 @@ export class Session {
   /** @type {import("../types.js").HttpResponse | null} */
   response = null;
   /** @type {import("../types.js").RedirectEntry[]} */
-  redirectHistory;
+  redirectHistory = [];
   /** @type {number} */
-  redirectCount;
+  redirectCount = 0;
   /** @type {CookieJar} */
   jar;
 
@@ -67,8 +67,6 @@ export class Session {
    * @param {{ headers?: string[]; cookies?: string[]; }} [options]
    */
   constructor(url, { headers: headerParams, cookies: _cookies } = {}) {
-    this.redirectHistory = [];
-    this.redirectCount = 0;
     const headers = new AxiosHeaders(headerParams?.join("\n"));
     if (!headers.getUserAgent()) {
       headers.setUserAgent(CONFIG.retriever.retrieverUserAgent);

@@ -38,17 +38,12 @@ const dirname = path.dirname(fileURLToPath(import.meta.url));
  */
 
 /**
- * Download the Google HSTS preload list
- * @returns
+ * Download the Google HSTS preload list. Rejects if the download or write fails.
  */
 export async function retrieveAndStoreHsts() {
-  let r;
-  try {
-    r = await axios.get(HSTS_URL.href);
-  } catch (error) {
-    console.error("Error getting data:", error);
-    return;
-  }
+  const r = await axios.get(HSTS_URL.href).catch((error) => {
+    throw new Error(`Failed to download ${HSTS_URL.href}: ${error.message}`);
+  });
   const data = removeJsonComments(r.data);
   /** @type {RawData} */
   const rawData = JSON.parse(data);
@@ -67,13 +62,8 @@ export async function retrieveAndStoreHsts() {
   }, /** @type {HstsMap} */ ({}));
 
   const filePath = path.join(dirname, "..", "conf", "hsts-preload.json");
-  try {
-    await writeFile(filePath, JSON.stringify(hstsMap, null, 2));
-    console.log(`File written to ${filePath}`);
-  } catch (error) {
-    console.error("Error writing file:", error);
-    return;
-  }
+  await writeFile(filePath, JSON.stringify(hstsMap, null, 2));
+  console.log(`File written to ${filePath}`);
 }
 
 /**
@@ -90,5 +80,8 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  retrieveAndStoreHsts().catch(console.error);
+  retrieveAndStoreHsts().catch((error) => {
+    console.error("Error updating HSTS data:", error);
+    process.exitCode = 1;
+  });
 }

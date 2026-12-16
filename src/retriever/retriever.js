@@ -78,12 +78,9 @@ export async function retrieve(site, options = {}) {
   });
 
   // Do a CORS preflight request
-  const corsUrl = retrievals.session.redirectHistory.at(-1)
-    ? retrievals.session.redirectHistory.at(-1)?.url.href
-    : retrievals.session.url.href;
   const cors_resp =
     (await retrievals.session?.options({
-      url: corsUrl,
+      url: retrievals.session.finalUrl.href,
       headers: {
         "Access-Control-Request-Method": "GET",
         Origin: CONFIG.retriever.corsOrigin,

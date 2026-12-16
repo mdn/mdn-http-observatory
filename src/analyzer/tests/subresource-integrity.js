@@ -1,5 +1,3 @@
-import { parse } from "tldts";
-
 import { CONTENT_TYPE } from "../../headers.js";
 import { BaseOutput, Expectation, HTML_TYPES } from "../../types.js";
 import { collectElements, getAttribute } from "../../utils/html-parser.js";
@@ -74,7 +72,10 @@ export function subresourceIntegrityTest(
       output.result = Expectation.HtmlNotParseable;
       return output;
     }
-    // Track to see if any scripts were on foreign TLDs.
+    const baseUrl = requests.session?.finalUrl;
+    const baseOrigin = baseUrl?.origin ?? null;
+
+    // Track to see if any scripts were on foreign origins.
     let scriptsOnForeignOrigin = false;
     for (const script of scripts) {
       const scriptSrc = getAttribute(script, "src");
@@ -82,55 +83,33 @@ export function subresourceIntegrityTest(
         continue;
       }
 
-      const src = parse(scriptSrc);
       const integrity = getAttribute(script, "integrity") || null;
       const crossorigin = getAttribute(script, "crossorigin") || null;
 
-      let relativeOrigin = false;
-      let relativeProtocol = false;
-      let sameSecondLevelDomain;
+      let sameOrigin;
+      let secureScheme;
 
       const relativeProtocolRegex = /^(\/\/)[^/]/;
       const fullUrlRegex = /^https?:\/\//;
 
       if (relativeProtocolRegex.test(scriptSrc)) {
         // relative protocol(src="//example.com/script.js")
-        relativeProtocol = true;
-        sameSecondLevelDomain = true;
+        sameOrigin = false;
+        secureScheme = false;
       } else if (fullUrlRegex.test(scriptSrc)) {
         // full URL (src="https://example.com/script.js")
-        sameSecondLevelDomain =
-          src.domain === parse(requests.site.hostname).domain;
+        const scriptUrl = new URL(scriptSrc);
+        sameOrigin = scriptUrl.origin === baseOrigin;
+        secureScheme = scriptUrl.protocol === "https:";
       } else {
-        // relative URL (src="/path" etc.)
-        relativeOrigin = true;
-        sameSecondLevelDomain = true;
+        // relative URL (src="/path" etc.) inherits the page's origin and scheme
+        sameOrigin = true;
+        secureScheme = baseUrl?.protocol === "https:";
       }
 
-      // Check to see if it is the same origin or second level domain
-      let secureOrigin;
-      if (relativeOrigin || (sameSecondLevelDomain && !relativeProtocol)) {
-        secureOrigin = true;
-      } else {
-        secureOrigin = false;
+      // Record and score scripts on foreign origins
+      if (!sameOrigin) {
         scriptsOnForeignOrigin = true;
-      }
-
-      // Check if it is a secure scheme
-      let scheme = null;
-      if (!relativeProtocol && !relativeOrigin) {
-        scheme = new URL(scriptSrc).protocol;
-      }
-      let secureScheme = false;
-      if (
-        scheme === "https:" ||
-        (relativeOrigin && requests.session?.url.protocol === "https:")
-      ) {
-        secureScheme = true;
-      }
-
-      // Add it to the scripts data result, if it's not a relative URI
-      if (!secureOrigin) {
         output.data[scriptSrc] = { crossorigin, integrity };
 
         if (integrity && !secureScheme) {
@@ -142,12 +121,6 @@ export function subresourceIntegrityTest(
         } else if (!integrity && secureScheme) {
           output.result = onlyIfWorse(
             Expectation.SriNotImplementedButExternalScriptsLoadedSecurely,
-            output.result,
-            goodness
-          );
-        } else if (!integrity && !secureScheme && sameSecondLevelDomain) {
-          output.result = onlyIfWorse(
-            Expectation.SriNotImplementedAndExternalScriptsNotLoadedSecurely,
             output.result,
             goodness
           );

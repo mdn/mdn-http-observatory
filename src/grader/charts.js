@@ -625,7 +625,7 @@ export const SCORE_TABLE = new Map([
     Expectation.SriImplementedAndAllScriptsLoadedSecurely,
     {
       description: `<p>
-      Subresource Integrity (SRI) is implemented and all scripts are loaded from a similar origin.
+      Subresource Integrity (SRI) is implemented and all scripts are loaded from the same origin.
       </p>`,
       modifier: 5,
       recommendation: ``,
@@ -665,7 +665,7 @@ export const SCORE_TABLE = new Map([
     Expectation.SriNotImplementedButAllScriptsLoadedFromSecureOrigin,
     {
       description: `<p>
-      Subresource Integrity (SRI) not implemented, but all scripts are loaded from a similar origin.
+      Subresource Integrity (SRI) not implemented, but all scripts are loaded from the same origin.
       </p>`,
       modifier: 0,
       recommendation: `<p>

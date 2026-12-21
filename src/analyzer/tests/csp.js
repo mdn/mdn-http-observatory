@@ -92,7 +92,7 @@ export function contentSecurityPolicyTest(
 ) {
   const output = new CspOutput(expectation);
   const response = requests.responses.auto;
-  const url = requests.session?.url;
+  const url = requests.session?.finalUrl;
 
   if (!response || !url) {
     output.result = Expectation.CspNotImplemented;

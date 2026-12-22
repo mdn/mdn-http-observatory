@@ -44,7 +44,8 @@ describe("Cross Origin Resource Policy", () => {
     reqs.responses.auto.httpEquiv = new Map([
       ["cross-origin-resource-policy", ["same-origin"]],
     ]);
-    reqs.responses.auto.headers["cross-origin-resource-policy"] = "cross-origin";
+    reqs.responses.auto.headers["cross-origin-resource-policy"] =
+      "cross-origin";
     const result = crossOriginResourcePolicyTest(reqs);
     assert.equal(
       result.result,

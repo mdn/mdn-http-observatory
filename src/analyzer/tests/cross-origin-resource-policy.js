@@ -8,6 +8,7 @@ export class CrossOriginResourcePolicyOutput extends BaseOutput {
   /** @type {string | null} */
   data = null;
   http = false;
+  // Retained for API compatibility: CORP cannot be delivered via meta.
   meta = false;
   static name = "cross-origin-resource-policy";
   static title = "Cross Origin Resource Policy";
@@ -40,29 +41,9 @@ export function crossOriginResourcePolicyTest(
 
   const httpHeaders = getHttpHeaders(resp, CROSS_ORIGIN_RESOURCE_POLICY);
   const httpHeader = httpHeaders.join(", ");
-  const equivHeaders =
-    resp.httpEquiv?.get(CROSS_ORIGIN_RESOURCE_POLICY) ?? null;
-
-  // Store whether the header or the meta tag were present
+  // CORP is an HTTP response header; it has no http-equiv meta form.
   output.http = !!httpHeader;
-  output.meta = !!equivHeaders?.length;
-
-  // If it is both a header and a http-equiv, the header has precedence.
-  /** @type {string | undefined}  */
-  let corpHeader;
-  if (output.http && httpHeader) {
-    corpHeader = httpHeader.slice(0, 256).trim().toLowerCase();
-  } else if (
-    output.meta &&
-    equivHeaders &&
-    Array.isArray(equivHeaders) &&
-    equivHeaders.length > 0
-  ) {
-    const h = equivHeaders.at(-1);
-    if (h) {
-      corpHeader = h.slice(0, 256).trim().toLowerCase();
-    }
-  }
+  const corpHeader = httpHeader.slice(0, 256).trim().toLowerCase();
 
   if (corpHeader) {
     output.data = corpHeader;

@@ -7,6 +7,16 @@ import { Expectation } from "../src/types.js";
 
 import { emptyRequests, setHeader } from "./helpers.js";
 
+/**
+ * @param {string} policies
+ * @returns {import("../src/analyzer/tests/csp.js").CspOutput}
+ */
+function run(policies) {
+  const requests = emptyRequests();
+  setHeader(requests.responses.auto, "Content-Security-Policy", policies);
+  return contentSecurityPolicyTest(requests);
+}
+
 describe("Content Security Policy", () => {
   it("missing", async () => {
     const requests = emptyRequests();
@@ -530,6 +540,52 @@ describe("Content Security Policy", () => {
       "default-src": ["'none'"],
       "script-src": ["'self'"],
       "style-src": ["'self'"],
+    });
+  });
+
+  describe("policies that do not set the same directives (#682)", () => {
+    const cases = [
+      // [policies, expected result]
+      [
+        "frame-ancestors 'none', default-src https:",
+        Expectation.CspImplementedWithUnsafeInline,
+      ],
+      [
+        "default-src https:, frame-ancestors 'none'",
+        Expectation.CspImplementedWithUnsafeInline,
+      ],
+      [
+        "default-src 'unsafe-inline', script-src 'unsafe-inline'",
+        Expectation.CspImplementedWithUnsafeInline,
+      ],
+      [
+        "script-src 'unsafe-inline', default-src 'self'",
+        Expectation.CspImplementedWithNoUnsafe,
+      ],
+      [
+        "default-src 'self', script-src 'unsafe-inline'",
+        Expectation.CspImplementedWithNoUnsafe,
+      ],
+      [
+        "object-src *, default-src 'none'",
+        Expectation.CspImplementedWithNoUnsafeDefaultSrcNone,
+      ],
+      [
+        "default-src 'none', object-src *",
+        Expectation.CspImplementedWithNoUnsafeDefaultSrcNone,
+      ],
+    ];
+
+    for (const [policies, expected] of cases) {
+      it(`gives the same result whatever the order: ${policies}`, () => {
+        assert.equal(run(policies).result, expected);
+      });
+    }
+
+    it("keeps a directive that only a later policy sets", () => {
+      const result = run("default-src 'self', base-uri 'self'");
+      assert.deepEqual(result.data?.["base-uri"], ["'self'"]);
+      assert.isFalse(result.policy?.insecureBaseUri);
     });
   });
 

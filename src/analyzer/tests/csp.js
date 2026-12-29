@@ -24,6 +24,45 @@ function splitCspHeaders(rawHeaders) {
   return rawHeaders.flatMap((v) => v.split(",").map((s) => s.trim()));
 }
 
+// Directives that fall back to another directive when a policy does not set them
+const FALLBACK_DIRECTIVES = new Map([
+  ["script-src", ["script-src", "default-src"]],
+  ["style-src", ["style-src", "default-src"]],
+  ["object-src", ["object-src", "default-src"]],
+  ["img-src", ["img-src", "default-src"]],
+  ["media-src", ["media-src", "default-src"]],
+]);
+
+/**
+ * Work out the sources a directive allows when a site sends several policies.
+ * Each policy is enforced on its own, so the directive is first resolved inside
+ * each policy (following its fallback, e.g. script-src to default-src). A policy
+ * that sets neither restricts nothing. The remaining source lists are then
+ * intersected, so the order of the policies does not matter.
+ * See https://w3c.github.io/webappsec-csp/#multiple-policies
+ * @param {string[]} policies
+ * @param {string} directive
+ * @returns {Set<string> | undefined} undefined if no policy restricts the directive
+ */
+function effectiveSources(policies, directive) {
+  const chain = FALLBACK_DIRECTIVES.get(directive) ?? [directive];
+  /** @type {string[]} */
+  const restrictions = [];
+  for (const policy of policies) {
+    const parsed = parseCsp([policy]);
+    const found = chain.find((name) => parsed.has(name));
+    if (found) {
+      restrictions.push(
+        `${directive} ${[...(parsed.get(found) ?? [])].join(" ")}`
+      );
+    }
+  }
+  if (restrictions.length === 0) {
+    return undefined;
+  }
+  return parseCsp(restrictions).get(directive);
+}
+
 const DANGEROUSLY_BROAD = new Set([
   "ftp:",
   "http:",
@@ -108,6 +147,10 @@ export function contentSecurityPolicyTest(
 
   output.numPolicies = equivCspPolicies.length + httpCspPolicies.length;
 
+  const allPolicies = [...httpCspPolicies, ...equivCspPolicies].filter(
+    (x) => x !== null
+  );
+
   /** @type {Map<string, Set<string>>} */
   let csp;
   /** @type {Map<string, Set<string>>} */
@@ -116,9 +159,7 @@ export function contentSecurityPolicyTest(
   let metaCsp;
 
   try {
-    csp = parseCsp(
-      [...httpCspPolicies, ...equivCspPolicies].filter((x) => x !== null)
-    );
+    csp = parseCsp(allPolicies);
   } catch {
     output.result = Expectation.CspHeaderInvalid;
     return output;
@@ -165,12 +206,16 @@ export function contentSecurityPolicyTest(
   const frame_ancestors =
     httpHeaderOnlyCsp.get("frame-ancestors") || new Set(["*"]);
   const form_action = csp.get("form-action") || new Set(["*"]);
-  const object_src =
-    csp.get("object-src") || csp.get("default-src") || new Set(["*"]);
-  const script_src =
-    csp.get("script-src") || csp.get("default-src") || new Set(["*"]);
-  const style_src =
-    csp.get("style-src") || csp.get("default-src") || new Set(["*"]);
+  // With several policies each one is enforced on its own, so the fallback to
+  // default-src has to be resolved per policy before the policies are combined.
+  /** @param {string} directive */
+  const sourcesFor = (directive) =>
+    allPolicies.length > 1
+      ? effectiveSources(allPolicies, directive)
+      : csp.get(directive) || csp.get("default-src");
+  const object_src = sourcesFor("object-src") || new Set(["*"]);
+  const script_src = sourcesFor("script-src") || new Set(["*"]);
+  const style_src = sourcesFor("style-src") || new Set(["*"]);
 
   // Remove 'unsafe-inline' if nonce or hash are used in script-src or style-src
   for (const sourceList of [script_src, style_src]) {
@@ -215,7 +260,7 @@ export function contentSecurityPolicyTest(
   active_csp_sources.push(...script_src);
 
   const passive_csp_sources = [...PASSIVE_DIRECTIVES].flatMap((directive) => [
-    ...(csp.get(directive) || csp.get("default-src") || new Set()),
+    ...(sourcesFor(directive) || new Set()),
   ]);
 
   // No 'unsafe-inline' or data: in script-src

@@ -82,7 +82,10 @@ export function parseCsp(cspList) {
       }
 
       const values = [];
-      const keep = policyIndex === 0;
+      // A directive no earlier policy defined restricts nothing yet, so keep all of
+      // its sources. Otherwise a source only counts if an earlier policy allows it.
+      const firstAppearance = !csp.has(directive);
+      const keep = policyIndex === 0 || firstAppearance;
       if (valueEntries.length > 0) {
         values.push(
           ...valueEntries.map((rawSource) => {
@@ -147,7 +150,7 @@ export function parseCsp(cspList) {
       // and only purged if it has a shorter match. however, if we are going to have more loops through
       // due to having multiple CSP policies, then everything needs to be marked False to keep and
       // then forcibly kept in future loops
-      if (policyIndex === 0 && cspList.length > 1) {
+      if (firstAppearance && policyIndex < cleanCspList.length - 1) {
         for (const source of csp.get(directive) || []) {
           source.keep = false;
         }

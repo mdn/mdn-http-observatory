@@ -38,45 +38,15 @@ const dirname = path.dirname(fileURLToPath(import.meta.url));
  */
 
 /**
- * Never follow redirects, so the token cannot reach another host.
- * @param {Record<string, string>} [headers]
- */
-const get = (headers = {}) =>
-  axios.get(HSTS_URL.href, { headers, maxRedirects: 0 });
-
-/**
- * Fetch the raw list, authenticated if `GITHUB_TOKEN` is set to avoid 429s.
- * Falls back to an unauthenticated request if the token is rejected.
- * @returns {Promise<import("axios").AxiosResponse>}
- */
-async function fetchHsts() {
-  const { GITHUB_TOKEN } = process.env;
-  if (!GITHUB_TOKEN) {
-    return get();
-  }
-  return get({ Authorization: `Bearer ${GITHUB_TOKEN}` }).catch((error) => {
-    if ([400, 401, 404].includes(error.response?.status)) {
-      return get();
-    }
-    throw error;
-  });
-}
-
-/**
  * Download the Google HSTS preload list
  * @returns
  */
 export async function retrieveAndStoreHsts() {
   let r;
   try {
-    r = await fetchHsts();
+    r = await axios.get(HSTS_URL.href);
   } catch (error) {
-    const status = axios.isAxiosError(error) ? error.response?.status : null;
-    console.error(
-      "Error getting data:",
-      error instanceof Error ? error.message : error,
-      status ?? ""
-    );
+    console.error("Error getting data:", error);
     return;
   }
   const data = removeJsonComments(r.data);

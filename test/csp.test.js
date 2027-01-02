@@ -85,6 +85,40 @@ describe("Content Security Policy", () => {
       assert.isTrue(result["policy"]["insecureSchemeActive"]);
     }
   });
+  for (const directive of ["script-src", "img-src"]) {
+    for (const finalScheme of ["http:", "https:"]) {
+      it(`uses the final ${finalScheme} URL for ${directive} after a redirect`, () => {
+        const requests = emptyRequests();
+        assert.isNotNull(requests.session);
+        const initialScheme = finalScheme === "https:" ? "http:" : "https:";
+        requests.session.url = new URL(`${initialScheme}//mozilla.org/`);
+        requests.session.redirectHistory = [
+          { url: requests.session.url, status: 302 },
+          { url: new URL(`${finalScheme}//mozilla.org/page`), status: 200 },
+        ];
+        setHeader(
+          requests.responses.auto,
+          "Content-Security-Policy",
+          `default-src 'none'; ${directive} http://mozilla.org`
+        );
+
+        const result = contentSecurityPolicyTest(requests);
+        const insecure = finalScheme === "https:";
+        const active = directive === "script-src";
+        assert.equal(result.policy?.insecureSchemeActive, insecure && active);
+        assert.equal(result.policy?.insecureSchemePassive, insecure && !active);
+        assert.equal(
+          result.result,
+          insecure
+            ? active
+              ? Expectation.CspImplementedWithInsecureScheme
+              : Expectation.CspImplementedWithInsecureSchemeInPassiveContentOnly
+            : Expectation.CspImplementedWithNoUnsafeDefaultSrcNone
+        );
+      });
+    }
+  }
+
   it("insecure scheme in passive content only", async () => {
     const values = [
       "default-src 'none'; img-src http://mozilla.org",

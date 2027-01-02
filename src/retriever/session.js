@@ -104,6 +104,15 @@ export class Session {
     });
   }
 
+  /**
+   * The URL the page was ultimately served from, or the requested URL if
+   * no response has been recorded yet.
+   * @returns {URL}
+   */
+  get finalUrl() {
+    return this.redirectHistory.at(-1)?.url ?? this.url;
+  }
+
   createInterceptor() {
     const that = this;
     return {
@@ -176,6 +185,7 @@ export class Session {
       ) {
         // retrying without TLS verification
         this.redirectHistory = [];
+        this.redirectCount = 0;
 
         this.clientInstanceRecordingRedirects = axios.create({
           ...this.clientInstanceRecordingRedirects.defaults,
@@ -200,7 +210,8 @@ export class Session {
             cookies: { jar: this.jar },
           }),
         });
-        this.clientInstance.interceptors.response.use(ic.response, ic.error);
+        // Only the page request should record redirects. Auxiliary requests
+        // must not change the page's redirect history.
         // retry with verification off
         await this.init();
         return this;
